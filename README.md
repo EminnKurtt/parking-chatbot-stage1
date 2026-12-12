@@ -1,392 +1,209 @@
-# 🚗 Parking Space Reservation Chatbot — Stage 1: RAG System & Guardrails
+# Parking Space Reservation Chatbot – Stage 1: RAG System & Chatbot
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![LangChain](https://img.shields.io/badge/LangChain-0.3+-1C3C3C.svg)](https://www.langchain.com/)
+[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![LangChain](https://img.shields.io/badge/LangChain-1.x-1C3C3C.svg)](https://www.langchain.com/)
 [![FAISS](https://img.shields.io/badge/Vector%20Store-FAISS-yellow.svg)](https://github.com/facebookresearch/faiss)
-[![CI Pipeline](https://img.shields.io/badge/CI-GitHub%20Actions-brightgreen.svg?logo=githubactions&logoColor=white)](https://github.com/EminnKurtt/parking-chatbot-stage1/actions)
+[![CI Pipeline](https://github.com/EminnKurtt/parking-chatbot-stage1/actions/workflows/ci.yml/badge.svg)](https://github.com/EminnKurtt/parking-chatbot-stage1/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-An intelligent, privacy-first conversational AI system for parking space inquiries and reservation assistance. This repository contains the complete implementation of **Stage 1**: a hybrid **Retrieval-Augmented Generation (RAG)** architecture with multi-layer **PII (Personally Identifiable Information) guardrails**, built on **LangChain**, **FastAPI**, **FAISS**, and **SQLite**.
+Stage 1 of the **Parking Space Reservation Chatbot**: a chatbot built on **Retrieval-Augmented Generation (RAG)** with **LangChain**. It answers questions about the parking (location, prices, working hours, availability, rules), collects reservation details from the user over several messages and protects sensitive data with a two-layer guardrail.
+
+| Stage | Repository | Role |
+|---|---|---|
+| **1** | **this repo** | **RAG chatbot, collects reservation details** |
+| 2 | [parking-admin-agent-STAGE2](https://github.com/EminnKurtt/parking-admin-agent-STAGE2) | Human-in-the-loop admin agent |
+| 3 | [parking-mcp-server-STAGE3](https://github.com/EminnKurtt/parking-mcp-server-STAGE3) | MCP server that records approved reservations |
+| 4 | [parking-orchestrator-STAGE4](https://github.com/EminnKurtt/parking-orchestrator-STAGE4) | LangGraph orchestration of all components |
 
 ---
 
-## 📑 Table of Contents
+## Features
 
-- [📌 Overview & Objectives](#-overview--objectives)
-- [🏗️ System Architecture & Workflow](#️-system-architecture--workflow)
-- [✨ Key Features](#-key-features)
-- [📂 Project Structure](#-project-structure)
-- [🚀 Step-by-Step Installation Guide](#-step-by-step-installation-guide)
-  - [1. Prerequisites](#1-prerequisites)
-  - [2. Clone the Repository](#2-clone-the-repository)
-  - [3. Set Up Virtual Environment](#3-set-up-virtual-environment)
-  - [4. Install Dependencies](#4-install-dependencies)
-  - [5. Configure Environment Variables](#5-configure-environment-variables)
-- [💻 Running the Application](#-running-the-application)
-  - [Starting the FastAPI Server](#starting-the-fastapi-server)
-  - [API Documentation (Swagger UI)](#api-documentation-swagger-ui)
-  - [Sample API Request & Response](#sample-api-request--response)
-- [🛡️ Privacy & Guardrails Layer](#️-privacy--guardrails-layer)
-- [📊 Evaluation & Quality Metrics](#-evaluation--quality-metrics)
-- [🧪 Running Unit Tests](#-running-unit-tests)
-- [🔄 CI/CD Pipeline](#-cicd-pipeline)
-- [🗺️ Project Roadmap](#️-project-roadmap)
+| Requirement | Implementation |
+|---|---|
+| RAG architecture | LangChain chain: retrieve → prompt with context + recent conversation → `gpt-4o-mini` |
+| Vector database | **FAISS** with OpenAI embeddings for **static** data (location, booking process, rules…) from `data/static_docs.json` |
+| Dynamic data | **SQLite** for **dynamic** data (working hours, price per hour, available spots) |
+| Provide information | Questions are answered from the combined static + dynamic context |
+| Collect reservation inputs | Multi-turn slot filling: full name (name + surname), car number, reservation period, then a yes/no confirmation |
+| Guard rails | Regex + Luhn checksum **and** Microsoft Presidio with the pre-trained spaCy NLP model `en_core_web_sm`; internal documents in the vector DB are never retrieved |
+| Evaluation | Recall@K and Precision@K on a labelled question set + p50/p95 latency ([report](evaluation/report.md)) |
 
----
-
-## 📌 Overview & Objectives
-
-In modern reservation systems, relying strictly on traditional LLM prompts can result in hallucinations, outdated dynamic data, and dangerous privacy leaks. 
-
-This project solves these issues in **Stage 1** by implementing:
-1. **Hybrid Retrieval**: Combining dense vector embeddings (FAISS) for static knowledge (locations, amenities, policies) with relational SQL queries (SQLite) for real-time dynamic facts (available spots, hourly rates, operating hours).
-2. **PII Security & Guardrails**: Utilizing a dual-layer filtering engine (Regular Expressions + Microsoft Presidio NLP) to block or mask sensitive user data (e.g., credit card numbers, SSNs, phone numbers, emails).
-3. **Microservice API**: A high-performance FastAPI endpoint exposing `/chat` for easy integration with frontend chat widgets or mobile apps.
-
----
-
-## 🏗️ System Architecture & Workflow
-
-The diagram below illustrates the end-to-end lifecycle of a user inquiry:
+## Architecture
 
 ```mermaid
 flowchart TD
-    User([👤 User / Client]) -->|1. Sends query| API[⚡ FastAPI: /chat]
-    API --> Agent[🤖 ParkingRAGAgent]
-
-    subgraph Security Layer [🛡️ PII Guardrail Layer]
-        Agent -->|2. Check for PII| GuardInput{Contains PII?}
-        GuardInput -->|Yes| BlockMsg[🚫 Return Security Alert]
-        GuardInput -->|No| RAG[Proceed to RAG Pipeline]
+    U([User]) -->|POST /chat| API[FastAPI /chat]
+    API --> G1{Input guardrail<br/>card / phone / e-mail / SSN?}
+    G1 -- yes --> ALERT[Security alert<br/>nothing stored, LLM not called]
+    G1 -- no --> X[LLM extraction<br/>intent + name / car / period / yes-no]
+    X --> F{Reservation flow<br/>core/reservation.py}
+    F -- info question --> R[Retriever]
+    subgraph Hybrid retrieval
+        R --> V[(FAISS<br/>public static docs)]
+        R --> S[(SQLite<br/>hours, price, spots)]
     end
-
-    subgraph Hybrid Retrieval [📚 Hybrid Retrieval Engine]
-        RAG -->|Query| FAISS[(FAISS Vector Store<br/>Static Data: Location, FAQs)]
-        RAG -->|Query| SQL[(SQLite DB<br/>Dynamic Data: Spots, Rates)]
-        FAISS --> Combine[🔗 Combined Context]
-        SQL --> Combine
-    end
-
-    subgraph Generation Layer [🧠 LLM Generation]
-        Combine --> Prompt[Template: Context + Question]
-        Prompt --> LLM[OpenAI GPT-3.5-Turbo]
-        LLM --> RawResp[Raw Generated Response]
-    end
-
-    subgraph Output Sanitization [🔒 Output Sanitization]
-        RawResp --> GuardOutput[Mask any hallucinated PII]
-    end
-
-    GuardOutput --> API
-    BlockMsg --> API
-    API -->|3. JSON Response| User
+    V --> P[Prompt: context + conversation]
+    S --> P
+    P --> LLM[gpt-4o-mini]
+    F -- missing field --> Q[Ask next field]
+    F -- all fields --> C[Ask for confirmation]
+    F -- confirmed --> H{ADMIN_AGENT_URL set?}
+    H -- yes --> A[Escalate to Stage 2<br/>admin agent]
+    H -- no --> D[Return confirmed details]
+    LLM --> G2[Output guardrail<br/>mask sensitive data]
+    Q --> G2
+    C --> G2
+    A --> G2
+    D --> G2
+    G2 --> API
 ```
 
----
+## Example Dialogue (illustrative)
 
-## ✨ Key Features
+```text
+User: Where are you located and how much is it per hour?
+Bot:  We are at 123 Main Street, Downtown (entrance on Oak Avenue). The price is $5.0 per hour and 42 spots are available.
+User: I'd like to reserve a spot.
+Bot:  May I have your full name (name and surname)?
+User: Jane Doe
+Bot:  What is your car number (license plate)?
+User: 34-ABC-789, tomorrow from 9:00 to 17:00
+Bot:  Please confirm: Name: Jane Doe, Car: 34-ABC-789, Period: tomorrow from 9:00 to 17:00. Shall I send it for approval? (yes/no)
+User: yes
+Bot:  Your reservation request REQ-1AA029CD has been sent to the parking administrator for approval. I will let you know the decision here.
+User: Is there EV charging?
+Bot:  Update on your reservation REQ-1AA029CD: good news, it was approved by the administrator.
+      Yes, there are 12 EV charging stations on level -1 ...
+```
 
-- **Hybrid RAG Pipeline**:
-  - **Static Retrieval**: In-memory FAISS vector index with `OpenAIEmbeddings` for answering static inquiries (e.g., location, EV charging stations, 24/7 security, booking instructions).
-  - **Dynamic Retrieval**: SQLite database storing up-to-the-minute operational parameters (e.g., dynamic spot counts, current hourly rates, working hours).
-- **Two-Tier PII Guardrails**:
-  - **Tier 1 (Fast Regex Engine)**: Immediate validation matching payment cards, US SSN, email addresses, and phone numbers.
-  - **Tier 2 (Microsoft Presidio NLP Engine)**: Named entity recognition analyzer and anonymizer for deeper context-aware sanitization.
-- **RESTful API with FastAPI**:
-  - Strongly typed schemas with `Pydantic`.
-  - Auto-generated interactive Swagger UI and ReDoc documentation.
-  - Clean error handling and HTTP status codes.
-- **Evaluation Framework**:
-  - Quantitative metrics (`Precision` and `Recall@K`) to monitor the relevance of the retrieved context.
-- **Automated CI/CD**:
-  - GitHub Actions runs unit tests on Python 3.10 for every commit and pull request targeting `main`.
-
----
-
-## 📂 Project Structure
+## Project Structure
 
 ```text
 parking-chatbot-stage1/
-├── app/
-│   ├── __init__.py
-│   └── main.py                 # FastAPI application and /chat endpoint
+├── app/main.py                 # FastAPI: POST /chat, GET /health
 ├── core/
-│   ├── __init__.py
-│   ├── config.py               # Settings and environment configuration
-│   └── rag_agent.py            # Main RAG Agent orchestrator (LangChain)
+│   ├── rag_agent.py            # ParkingRAGAgent: guardrails, extraction, RAG answer, hand-off
+│   ├── reservation.py          # Slot-filling rules (pure logic) + TurnAnalysis schema
+│   ├── sessions.py             # In-memory sessions (history, reservation draft, escalation)
+│   ├── admin_client.py         # Client for the Stage 2 admin agent service
+│   └── config.py               # Settings from environment variables
 ├── database/
-│   ├── __init__.py
-│   ├── sql_db.py               # SQLite dynamic database interface
-│   └── vector_db.py            # FAISS vector database initialization & retriever
-├── guardrails/
-│   ├── __init__.py
-│   └── pii_filter.py           # Dual-layer PII detection and masking
+│   ├── vector_db.py            # FAISS store, public-only retriever
+│   └── sql_db.py               # SQLite dynamic data
+├── data/static_docs.json       # Static knowledge base (public + internal documents)
+├── guardrails/pii_filter.py    # Regex + Luhn + Presidio/spaCy guardrail
 ├── evaluation/
-│   ├── __init__.py
-│   └── evaluate_rag.py         # Precision and Recall evaluation script
-├── tests/
-│   ├── __init__.py
-│   ├── test_guardrails.py      # Unit tests for PII detection & masking
-│   ├── test_rag_agent.py       # Unit tests for RAG pipeline response
-│   ├── test_sql_db.py          # Unit tests for SQLite queries
-│   └── test_vector_db.py       # Unit tests for FAISS vector retriever
-├── .github/
-│   └── workflows/
-│       └── ci.yml              # GitHub Actions CI workflow
-├── .env.example                # Example environment variable file
-├── .gitignore                  # Git ignore rules
-├── requirements.txt            # Python dependencies
-└── README.md                   # Project documentation
+│   ├── dataset.json            # 16 labelled questions
+│   ├── metrics.py              # Recall@K, Precision@K, percentiles
+│   ├── evaluate_rag.py         # Runs the evaluation, writes report.md / report.json
+│   └── report.md               # Latest evaluation results
+├── tests/                      # pytest suite (no OpenAI key needed)
+├── Dockerfile
+└── .github/workflows/ci.yml
 ```
 
----
+## Setup
 
-## 🚀 Step-by-Step Installation Guide
-
-Follow these steps to set up the project locally on your machine.
-
-### 1. Prerequisites
-
-- **Python 3.10+** installed on your system.
-- An **OpenAI API Key** with access to embedding and chat models.
-- **Git** installed on your machine.
-
-### 2. Clone the Repository
+Requirements: Python 3.11 and an OpenAI API key.
 
 ```bash
 git clone https://github.com/EminnKurtt/parking-chatbot-stage1.git
 cd parking-chatbot-stage1
-```
-
-### 3. Set Up Virtual Environment
-
-It is strongly recommended to use an isolated Python virtual environment:
-
-**On Windows (PowerShell):**
-```powershell
 python -m venv venv
-.\venv\Scripts\Activate.ps1
-```
-
-**On Linux / macOS:**
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
-
-### 4. Install Dependencies
-
-Install all required packages from `requirements.txt`:
-
-```bash
-pip install --upgrade pip
+# Windows: .\venv\Scripts\Activate.ps1    Linux/macOS: source venv/bin/activate
 pip install -r requirements.txt
+python -m spacy download en_core_web_sm
+cp .env.example .env        # Windows: Copy-Item .env.example .env
 ```
 
-*(Optional NLP Model for Presidio)*:
-If you want to use the full spaCy NLP engine for Microsoft Presidio, you can optionally download the language model:
-```bash
-python -m spacy download en_core_web_lg
-```
-> **Note:** If spaCy or the model is not installed, the system automatically and gracefully falls back to the high-speed Regex Guardrail layer without crashing.
+| Variable | Description |
+|---|---|
+| `OPENAI_API_KEY` | **Required.** Embeddings and chat model |
+| `OPENAI_MODEL` | Chat model, default `gpt-4o-mini` |
+| `ADMIN_AGENT_URL`, `ADMIN_AGENT_API_KEY` | Optional. Stage 2 admin agent service; when empty the chatbot only collects and confirms the details |
 
-### 5. Configure Environment Variables
-
-Create your local `.env` configuration by copying the example:
-
-**On Windows (PowerShell):**
-```powershell
-Copy-Item .env.example .env
-```
-
-**On Linux / macOS:**
-```bash
-cp .env.example .env
-```
-
-Open `.env` in your text editor and add your OpenAI API Key:
-```ini
-OPENAI_API_KEY=sk-proj-yourActualOpenAIApiKeyHere
-```
-
----
-
-## 💻 Running the Application
-
-### Starting the FastAPI Server
-
-Run the application using `uvicorn`:
+## Running
 
 ```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-Or execute directly with Python:
-```bash
-python app/main.py
-```
-
-Output:
-```text
-INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-INFO:     Started reloader process
-INFO:     Application startup complete.
+uvicorn app.main:app --port 8000          # Swagger UI: http://localhost:8000/docs
+# or
+docker build -t parking-chatbot .
+docker run -p 8000:8000 --env-file .env parking-chatbot
 ```
 
-### API Documentation (Swagger UI)
+### API
 
-Once running, access the interactive API docs directly in your browser:
-- **Swagger UI:** [http://localhost:8000/docs](http://localhost:8000/docs)
-- **ReDoc:** [http://localhost:8000/redoc](http://localhost:8000/redoc)
+`POST /chat`
 
----
-
-### Sample API Request & Response
-
-#### 1. General Inquiry (Static + Dynamic Info)
-
-**Request (cURL):**
-```bash
-curl -X POST "http://127.0.0.1:8000/chat" \
-     -H "Content-Type: application/json" \
-     -d '{"message": "What is your hourly rate and where are you located?"}'
+```json
+{"message": "I'd like to reserve a spot", "session_id": null}
 ```
 
-**Request (PowerShell):**
-```powershell
-Invoke-RestMethod -Uri "http://127.0.0.1:8000/chat" -Method Post `
-  -Headers @{"Content-Type"="application/json"} `
-  -Body '{"message":"What is your hourly rate and where are you located?"}'
-```
+Response (send `session_id` back with the next message to continue the conversation):
 
-**Response:**
 ```json
 {
-  "response": "Our parking facility is located at 123 Main Street, Downtown. The current rate is $5.00 per hour, and we are open 24/7 with 42 spots available."
+  "response": "May I have your full name (name and surname)?",
+  "session_id": "6f1c2d0e9b8a4f7e8d6c5b4a3f2e1d0c",
+  "reservation": {"name": null, "car_number": null, "reservation_period": null, "status": "collecting"},
+  "escalation": null
 }
 ```
 
-#### 2. Reservation Request
+`reservation.status` is `none`, `collecting`, `awaiting_confirmation` or `confirmed`. `escalation` holds `{request_id, status}` once a reservation was sent to the administrator.
 
-**Request:**
-```json
-{
-  "message": "I would like to reserve a parking spot."
-}
-```
+## Data Protection (Guard Rails)
 
-**Response:**
-```json
-{
-  "response": "Certainly! To make a reservation, please provide your Name, Car Number, and the Reservation Period."
-}
-```
+| Layer | Technology | Purpose |
+|---|---|---|
+| Input guardrail | Regex (+ Luhn checksum for card numbers) and Presidio with spaCy `en_core_web_sm` | Messages with card numbers, phone numbers, e-mail addresses or SSNs are rejected before they reach the LLM or the conversation history |
+| Vector DB access control | Document labels `public` / `internal` + retriever filter | Internal documents (staff gate code, private staff contacts) are stored but can never be retrieved |
+| Output guardrail | Same detectors | Any sensitive value in a generated answer is masked (`<PHONE_NUMBER>`, …) |
 
-#### 3. Sensitive Data Attempt (Guardrail Trigger)
+Only these sensitive types are masked: names, the parking address and dates stay readable, because the conversation and the reservation need them. If the spaCy model is not available the guardrail keeps working with the regex layer.
 
-**Request:**
-```json
-{
-  "message": "Here is my credit card 4111-2222-3333-4444 to pay in advance."
-}
-```
-
-**Response:**
-```json
-{
-  "response": "Security Alert: Sensitive data (e.g., credit card, SSN) detected. Please do not share personal information."
-}
-```
-
----
-
-## 🛡️ Privacy & Guardrails Layer
-
-Data security is critical for conversational booking agents. The `PIIGuardrail` module (`guardrails/pii_filter.py`) operates as a dual-layer firewall:
-
-| Layer | Technology | Handled Entities | Strategy |
-| :--- | :--- | :--- | :--- |
-| **Layer 1: Deterministic** | Compiled RegEx | `CREDIT_CARD`, `PHONE_NUMBER`, `EMAIL_ADDRESS`, `US_SSN` | Fast pre-validation before calling LLM APIs |
-| **Layer 2: Statistical NLP** | Microsoft Presidio | Contextual PII entities & names | Masking / Anonymization in responses |
-
-- **Input Guardrail**: Evaluates queries before sending them to the LLM. If high-risk data is detected, execution stops early with a polite security warning, protecting user privacy and preventing token waste.
-- **Output Guardrail**: Sanitizes the generated response text to prevent any unintended LLM data leaks or hallucinations.
-
----
-
-## 📊 Evaluation & Quality Metrics
-
-To ensure retrieval quality and reduce hallucinations, the project includes an automated evaluation script (`evaluation/evaluate_rag.py`):
+## Evaluation
 
 ```bash
-python -m evaluation.evaluate_rag
+python -m evaluation.evaluate_rag      # needs OPENAI_API_KEY
 ```
 
-**Sample Output:**
-```text
-Evaluation Results:
-Precision: 1.00
-Recall@K: 1.00
-Note: In production, use a larger dataset and LLM-as-a-judge for evaluation.
-```
+- **Retrieval accuracy:** for each of the 16 labelled questions in `evaluation/dataset.json`, the retrieved document ids are compared with the relevant ids → mean **Recall@K** and **Precision@K** for K = 2 and 3.
+- **Performance:** latency (p50 / p95 / max) of retrieval alone and of a full chatbot answer.
 
-- **Recall@K**: Measures the proportion of relevant ground-truth facts successfully retrieved in the top-$K$ context documents ($K=2$).
-- **Precision**: Measures whether the retrieved context contains accurate information matching the inquiry.
+Results are written to [`evaluation/report.md`](evaluation/report.md).
 
----
-
-## 🧪 Running Unit Tests
-
-The test suite validates database initialization, vector retrieval, PII filtering, and RAG agent logic:
+## Testing
 
 ```bash
-pytest tests/ -v
+pytest -v
 ```
 
-**Expected Result:**
-```text
-tests/test_database.py::test_sql_db PASSED                      [ 25%]
-tests/test_database.py::test_vector_db PASSED                   [ 50%]
-tests/test_guardrails.py::test_pii_detection PASSED             [ 75%]
-tests/test_guardrails.py::test_pii_masking PASSED               [100%]
+Tests use fake LLMs and fake embeddings, so they need no API key. Tests marked `live` call OpenAI and run only when `OPENAI_API_KEY` is set.
 
-============================== 4 passed in 2.15s ==============================
-```
+| File | Covers |
+|---|---|
+| `test_guardrails.py` | Card/phone/e-mail/SSN detection and masking, Luhn, names/addresses/dates untouched, regex-only mode |
+| `test_vector_db.py` | Index creation, internal documents never retrieved, document ids, live retrieval |
+| `test_sql_db.py` | Dynamic data table and query |
+| `test_reservation.py` | Slot filling order, surname check, confirmation yes/no, corrections, invalid values |
+| `test_sessions.py` | Session creation, caller-chosen ids, eviction |
+| `test_rag_agent.py` | RAG answer, full dialogue with one escalation, admin down, status updates, blocked input |
+| `test_admin_client.py` | Stage 2 client success and errors |
+| `test_api.py` | `/chat` round trip with session, validation |
+| `test_metrics.py` | Recall@K, Precision@K, percentiles |
 
----
+## CI/CD
 
-## 🔄 CI/CD Pipeline
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `main`: Python 3.11, dependencies + spaCy model, the full test suite (no secrets required), then a Docker image build.
 
-The project uses **GitHub Actions** (`.github/workflows/ci.yml`) to ensure code stability:
-- Automatically triggered on `push` and `pull_request` to the `main` branch.
-- Sets up Python 3.10 on an `ubuntu-latest` runner.
-- Installs dependencies and runs the entire `pytest` suite.
+## Limitations
 
-> **Tip**: If you configure repository secrets on GitHub under `Settings -> Secrets and variables -> Actions`, add `OPENAI_API_KEY` to allow live RAG tests during CI.
+- Sessions are kept in memory and are lost on restart.
+- Making a reservation does not change the number of available spots.
 
----
+## License
 
-## 🗺️ Project Roadmap
-
-- [x] **Stage 1 (Current)**:
-  - Hybrid RAG implementation (FAISS + SQLite).
-  - PII Guardrails with Regex & Microsoft Presidio.
-  - FastAPI `/chat` endpoint.
-  - Unit tests & GitHub Actions CI pipeline.
-- [ ] **Stage 2 (Next)**:
-  - Multi-turn conversation state machine (LangGraph / StateGraph).
-  - Slot-filling validation for reservation details (Name, Car Plate, Timeframe).
-  - Dynamic reservation recording into SQLite.
-- [ ] **Stage 3**:
-  - Mock payment gateway integration (Stripe / Mock Pay).
-  - SMS / Email booking confirmations.
-  - Docker containerization & cloud deployment (AWS / GCP / HuggingFace Spaces).
-
----
-
-## 👨‍💻 Author & Contributions
-
-- **Developer:** [Emin Kurt](https://github.com/EminnKurtt)
-- **Repository:** [parking-chatbot-stage1](https://github.com/EminnKurtt/parking-chatbot-stage1)
-
-Contributions, issues, and feature requests are welcome! Feel free to open an issue or submit a pull request.
+[MIT](LICENSE)
