@@ -1,8 +1,8 @@
-__pycache__
-.py[cod]
+__pycache__/
+*.py[cod]
 .env
-venv
-env
+venv/
+env/
 *.db
 *.faiss
-.pytest_cache
+.pytest_cache/
