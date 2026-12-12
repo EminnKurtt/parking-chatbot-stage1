@@ -1,0 +1,18 @@
+[
+  {"question": "Where is the parking located?", "relevant_ids": ["location"]},
+  {"question": "What is the address of the garage and where is the entrance?", "relevant_ids": ["location"]},
+  {"question": "How do I book a parking space?", "relevant_ids": ["booking"]},
+  {"question": "What information do you need for a reservation?", "relevant_ids": ["booking"]},
+  {"question": "Can I pay with a credit card?", "relevant_ids": ["payment"]},
+  {"question": "Which payment methods do you accept?", "relevant_ids": ["payment"]},
+  {"question": "Do you have chargers for electric cars?", "relevant_ids": ["ev-charging"]},
+  {"question": "Is the parking guarded at night?", "relevant_ids": ["security"]},
+  {"question": "Is the parking covered and safe?", "relevant_ids": ["security"]},
+  {"question": "Can I park my camper van? How tall can my vehicle be?", "relevant_ids": ["height-limit"]},
+  {"question": "Can I cancel my reservation?", "relevant_ids": ["cancellation"]},
+  {"question": "Are there disabled parking spaces?", "relevant_ids": ["accessibility"]},
+  {"question": "Where can I leave my motorcycle?", "relevant_ids": ["motorcycles"]},
+  {"question": "I lost my parking ticket, what should I do?", "relevant_ids": ["lost-ticket"]},
+  {"question": "Is there EV charging and how is it paid?", "relevant_ids": ["ev-charging", "payment"]},
+  {"question": "How do I reserve a spot and can I cancel it later?", "relevant_ids": ["booking", "cancellation"]}
+]

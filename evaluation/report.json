@@ -1,0 +1,31 @@
+{
+  "generated": "2026-12-12 15:13",
+  "model": "gpt-4o-mini",
+  "questions": 16,
+  "retrieval": [
+    {
+      "k": 2,
+      "recall": 1.0,
+      "precision": 0.5625
+    },
+    {
+      "k": 3,
+      "recall": 1.0,
+      "precision": 0.375
+    }
+  ],
+  "latency": {
+    "retrieval": {
+      "n": 10,
+      "p50_ms": 210.2,
+      "p95_ms": 221.1,
+      "max_ms": 222.9
+    },
+    "full answer (/chat)": {
+      "n": 10,
+      "p50_ms": 2239.9,
+      "p95_ms": 3696.0,
+      "max_ms": 4386.6
+    }
+  }
+}
