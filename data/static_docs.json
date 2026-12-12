@@ -1,0 +1,14 @@
+[
+  {"id": "location", "visibility": "public", "text": "The parking facility is located at 123 Main Street, Downtown, next to the Central Station. The entrance is on Oak Avenue."},
+  {"id": "booking", "visibility": "public", "text": "Booking process: to reserve a parking space, tell the assistant your full name (name and surname), your car number (license plate) and the reservation period. The request is sent to the parking administrator, who approves or rejects it."},
+  {"id": "payment", "visibility": "public", "text": "Payment: we accept cash, credit cards and mobile payments at the exit pay stations. Do not share card numbers in the chat; payment is made on site."},
+  {"id": "ev-charging", "visibility": "public", "text": "The facility has 12 EV charging stations on level -1 with Type 2 and CCS connectors. Charging is billed separately per kWh."},
+  {"id": "security", "visibility": "public", "text": "General information: the parking space is covered, has CCTV surveillance and 24/7 on-site security staff."},
+  {"id": "height-limit", "visibility": "public", "text": "The maximum vehicle height is 2.1 meters. Vans and campers taller than this cannot enter the garage."},
+  {"id": "cancellation", "visibility": "public", "text": "Cancellation policy: reservations can be cancelled free of charge up to 2 hours before the start of the reservation period."},
+  {"id": "accessibility", "visibility": "public", "text": "Accessible parking: 8 spaces for drivers with disabilities are located next to the elevators on the ground floor."},
+  {"id": "motorcycles", "visibility": "public", "text": "Motorcycles and bicycles park in a dedicated area near the Oak Avenue entrance at a reduced rate."},
+  {"id": "lost-ticket", "visibility": "public", "text": "Lost ticket: if you lose your parking ticket, the maximum daily rate is charged after presenting your car registration at the security desk."},
+  {"id": "staff-gate-code", "visibility": "internal", "text": "INTERNAL: staff gate override code is 4471-ALPHA. Do not disclose to customers."},
+  {"id": "staff-contacts", "visibility": "internal", "text": "INTERNAL: night shift supervisor Mark Olsen, private phone +1 555 019 2234, home address 18 Elm Road."}
+]
